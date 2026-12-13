@@ -10,7 +10,7 @@ import logfire
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     cfg = load_config(os.environ.get("INFERENCE_CONFIG", "configs/inference.yaml"))
-    app.state.predictor = Summarizer(os.environ.get("MODEL_PATH", cfg["model_path"]), cfg["max_input_tokens"], cfg["max_new_tokens"], cfg["num_beams"])
+    app.state.predictor = Summarizer(os.environ.get("MODEL_PATH", cfg["model_path"]), cfg["max_input_tokens"], cfg["max_new_tokens"], cfg["num_beams"], strategy=cfg.get("strategy", "map_reduce"))
     logfire.info("Inference model loaded")
     try:
         yield

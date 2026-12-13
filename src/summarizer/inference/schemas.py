@@ -8,3 +8,4 @@ class SummarizeResponse(BaseModel):
     input_tokens: int
     chunk_count: int
     generation_seconds: float
+    strategy: str = "concatenate"

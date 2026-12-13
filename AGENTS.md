@@ -33,6 +33,21 @@ that refreshes the OAuth token from the macOS Keyring (`google-colab-cli`).
   100-article evaluation), but the kernel continues and finishes in the background.
   The test runtime was deleted after the run.
 
+## Map-reduce decoding & local NLI factuality (2026-12-13)
+
+- Added `strategy="map_reduce"` (default) to `Summarizer`, `configs/inference.yaml`,
+  `summarizer-evaluate`, and `summarizer-quality`; `"concatenate"` preserves the
+  previous chunk-joining behavior. Single-chunk articles skip the reduce pass.
+- Added `src/summarizer/training/nli.py` (`NLIScorer`, default
+  `MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli`) with opt-in `--nli` flags in both
+  CLIs; no new dependencies. 33 tests pass.
+- Verified on 100 held-out articles + 4 curated cases with local 1k model on MPS:
+  repeated-trigram articles 33 -> 2, NLI-contradiction articles 20 -> 12, mean NLI
+  entailment 0.7959 -> 0.8398, ROUGE-Lsum 0.3119 -> 0.3231, mean generation
+  6.37s -> 8.04s/article (total wall time 902s -> 892s). Map-reduce removed the
+  `transit` chunk-2 hallucination; NLI caught the `election` winner swap.
+  W&B runs: `4ckb2ver` (concatenate), `qjyfdgjo` (map_reduce).
+
 ## Verified AWS smoke pipeline (2026-12-10)
 
 The 1,000-article cloud loop is verified end to end on `deployment/aws`:
@@ -190,16 +205,23 @@ keep dated observations distinct from verified current state.
 - `src/summarizer/inference/{api,predictor,schemas}.py`: FastAPI `GET /health` and
   `POST /summarize`; CUDA, then Apple MPS, then CPU. Long input is split into chunks,
   each summarized independently with `no_repeat_ngram_size=3` and
-  `repetition_penalty=1.2`, then concatenated. Requests have a 100,000-character
-  limit and inference rejects more than 256 chunks. Chunk summaries can still omit
-  cross-chunk context or produce unsupported claims.
+  `repetition_penalty=1.2`. `strategy="map_reduce"` (default) runs a final reduce
+  pass over the joined chunk notes; `strategy="concatenate"` joins chunk summaries
+  directly. Single-chunk articles skip the reduce pass. Requests have a
+  100,000-character limit and inference rejects more than 256 chunks.
 - `src/summarizer/training/metrics.py`: held-out ROUGE, per-article quality flags,
   aggregate repetition/duplicate-sentence/unsupported-number counts, generation time,
-  chunks and CUDA peak memory. Reports contain sensitive text.
+  chunks and CUDA peak memory. Supports `--strategy` and `--nli`. Reports contain
+  sensitive text.
+- `src/summarizer/training/nli.py`: lazy-loaded local NLI scorer
+  (`MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli`, override with `--nli-model`) that
+  classifies each summary sentence against the source article as entailment,
+  contradiction, or neutral/unsupported. Opt-in via `--nli` in evaluation/quality CLIs.
 - `src/summarizer/training/quality.py` and `configs/quality_cases.jsonl`: four
   synthetic cases (including a multi-chunk case), repeated-trigram, duplicate-sentence,
-  and source-number flags, plus human-review fields.
-  Heuristics do **not** establish factuality; the review set is not representative.
+  and source-number flags, optional NLI scores, plus human-review fields.
+  Heuristics and NLI scores are signals, not proof of factuality; the review set is
+  not representative.
 - `src/summarizer/observability.py`: Logfire is opt-in using `LOGFIRE_TOKEN`, with
   FastAPI request tracing, job spans and selected structured events. Request arguments,
   validation values and headers are deliberately excluded. Third-party logs, errors,

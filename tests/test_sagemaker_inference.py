@@ -8,7 +8,7 @@ from summarizer.inference.sagemaker_api import app
 
 
 class FakePredictor:
-    def __init__(self, *args):
+    def __init__(self, *args, **kwargs):
         pass
 
     def summarize(self, text):
